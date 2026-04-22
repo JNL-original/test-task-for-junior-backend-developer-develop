@@ -48,10 +48,15 @@
         },
         "responses": {
           "201": {
-            "description": "Created task",
+            "description": "Created task or template (empty if task is not for today)",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Task" }
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/Task" },
+                    { "type": "object", "nullable": true, "example": {} }
+                  ]
+                }
               }
             }
           },
@@ -131,6 +136,121 @@
           "404": { "$ref": "#/components/responses/NotFound" }
         }
       }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "tags": ["Templates"],
+        "summary": "List all recurrence templates",
+        "responses": {
+          "200": {
+            "description": "List of templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/Template" }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Templates"],
+        "summary": "Create a new recurrence template",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateTemplateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Template created",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Template" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
+      }
+    },
+    "/api/v1/templates/{id}": {
+      "get": {
+        "tags": ["Templates"],
+        "summary": "Get template by ID",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template details",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Template" }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "put": {
+        "tags": ["Templates"],
+        "summary": "Update template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateTemplateRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Template updated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Template" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
+      "delete": {
+        "tags": ["Templates"],
+        "summary": "Delete template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Template deleted" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
     }
   },
   "components": {
@@ -153,6 +273,31 @@
       }
     },
     "schemas": {
+      "RecurrenceRule": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["daily", "monthly", "yearly", "even", "odd"],
+            "example": "yearly"
+          },
+          "day": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "Required for monthly and yearly types",
+            "example": 15
+          },
+          "month": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "description": "Required for yearly type",
+            "example": 3
+          }
+        }
+      },
       "CreateTaskRequest": {
         "type": "object",
         "required": ["title"],
@@ -169,7 +314,8 @@
             "type": "string",
             "enum": ["new", "in_progress", "done"],
             "example": "new"
-          }
+          },
+          "recurrence": { "$ref": "#/components/schemas/RecurrenceRule" }
         }
       },
       "UpdateTaskRequest": {
@@ -188,7 +334,8 @@
             "type": "string",
             "enum": ["new", "in_progress", "done"],
             "example": "in_progress"
-          }
+          },
+          "recurrence": { "$ref": "#/components/schemas/RecurrenceRule" }
         }
       },
       "Task": {
@@ -205,6 +352,19 @@
             "enum": ["new", "in_progress", "done"],
             "example": "new"
           },
+          "recurrence": {
+            "type": "object",
+            "nullable": true,
+            "description": "Detailed info about recurrence pattern and origin template",
+            "properties": {
+              "template_id": {
+                "type": "integer",
+                "format": "int64",
+                "example": 1
+              },
+              "rule": { "$ref": "#/components/schemas/RecurrenceRule" }
+            }
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -215,6 +375,53 @@
             "format": "date-time",
             "example": "2026-03-24T00:00:00Z"
           }
+        }
+      },
+      "Template": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "format": "int64", "example": 1  },
+          "title": { "type": "string", "example": "Prepare release" },
+          "description": {
+            "type": "string",
+            "example": "Collect release notes and check migrations"
+          },
+          "rule": { "$ref": "#/components/schemas/RecurrenceRule" },
+          "last_generated_at": { "type": "string", "format": "date-time" },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-03-24T00:00:00Z"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-03-24T00:00:00Z"
+          }
+        }
+      },
+      "CreateTemplateRequest": {
+        "type": "object",
+        "required": ["title", "rule"],
+        "properties": {
+          "title": { "type": "string", "example": "Prepare release" },
+          "description": {
+            "type": "string",
+            "example": "Collect release notes and check migrations"
+          },
+          "rule": { "$ref": "#/components/schemas/RecurrenceRule" }
+        }
+      },
+      "UpdateTemplateRequest": {
+        "type": "object",
+        "required": ["title", "rule"],
+        "properties": {
+          "title": { "type": "string", "example": "Prepare release" },
+          "description": {
+            "type": "string",
+            "example": "Collect release notes and check migrations"
+          },
+          "rule": { "$ref": "#/components/schemas/RecurrenceRule" }
         }
       },
       "Error": {

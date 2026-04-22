@@ -31,15 +31,20 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Title:       req.Title,
 		Description: req.Description,
 		Status:      req.Status,
+		Recurrence:  req.Recurrence,
 	})
 	if err != nil {
 		writeUsecaseError(w, err)
 		return
 	}
+	if created == nil || created.Task == nil {
+		w.WriteHeader(http.StatusCreated)
+		return
+	}
 
-	writeJSON(w, http.StatusCreated, newTaskDTO(created))
+	// Передаем и задачу, и правило в DTO
+	writeJSON(w, http.StatusCreated, newTaskDTO(created.Task, created.Rule))
 }
-
 func (h *TaskHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	id, err := getIDFromRequest(r)
 	if err != nil {
@@ -47,13 +52,13 @@ func (h *TaskHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.usecase.GetByID(r.Context(), id)
+	res, err := h.usecase.GetByID(r.Context(), id)
 	if err != nil {
 		writeUsecaseError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, newTaskDTO(task))
+	writeJSON(w, http.StatusOK, newTaskDTO(res.Task, res.Rule))
 }
 
 func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -73,13 +78,14 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 		Title:       req.Title,
 		Description: req.Description,
 		Status:      req.Status,
+		Recurrence:  req.Recurrence,
 	})
 	if err != nil {
 		writeUsecaseError(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, newTaskDTO(updated))
+	writeJSON(w, http.StatusOK, newTaskDTO(updated.Task, updated.Rule))
 }
 
 func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +112,7 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	response := make([]taskDTO, 0, len(tasks))
 	for i := range tasks {
-		response = append(response, newTaskDTO(&tasks[i]))
+		response = append(response, newTaskDTO(tasks[i].Task, tasks[i].Rule))
 	}
 
 	writeJSON(w, http.StatusOK, response)
@@ -143,12 +149,13 @@ func decodeJSON(r *http.Request, dst any) error {
 
 func writeUsecaseError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, taskdomain.ErrNotFound):
+	case errors.Is(err, taskdomain.ErrNotFound),
+		errors.Is(err, taskdomain.ErrTemplateNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, taskusecase.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeError(w, http.StatusInternalServerError, err)
+		writeError(w, http.StatusInternalServerError, errors.New("internal server error"))
 	}
 }
 

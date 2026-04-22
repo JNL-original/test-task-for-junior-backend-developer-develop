@@ -12,6 +12,7 @@ const (
 
 type Task struct {
 	ID          int64     `json:"id"`
+	TemplateID  *int64    `json:"template_id,omitempty"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
 	Status      Status    `json:"status"`

@@ -36,10 +36,11 @@ func main() {
 	defer pool.Close()
 
 	taskRepo := postgresrepo.New(pool)
-	taskUsecase := task.NewService(taskRepo)
+	taskUsecase := task.NewService(taskRepo, *logger)
 	taskHandler := httphandlers.NewTaskHandler(taskUsecase)
+	templateHandler := httphandlers.NewTemplateHandler(taskUsecase)
 	docsHandler := swaggerdocs.NewHandler()
-	router := transporthttp.NewRouter(taskHandler, docsHandler)
+	router := transporthttp.NewRouter(taskHandler, templateHandler, docsHandler)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -55,6 +56,32 @@ func main() {
 
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			logger.Error("shutdown http server", "error", err)
+		}
+	}()
+
+	go func() {
+		logger.Info("running initial template processing (catch-up)")
+		if err := taskUsecase.ProcessTemplates(ctx); err != nil {
+			logger.Error("initial process templates failed", "error", err)
+		}
+
+		for {
+			now := time.Now().UTC()
+			nextRun := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
+			waitTime := time.Until(nextRun)
+
+			logger.Info("template scheduler waiting", "next_run", nextRun.Format(time.RFC3339))
+
+			select {
+			case <-time.After(waitTime):
+				logger.Info("starting scheduled template processing")
+				if err := taskUsecase.ProcessTemplates(ctx); err != nil {
+					logger.Error("scheduled process templates failed", "error", err)
+				}
+			case <-ctx.Done():
+				logger.Info("template scheduler stopped")
+				return
+			}
 		}
 	}()
 
